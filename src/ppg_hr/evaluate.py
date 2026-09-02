@@ -13,7 +13,7 @@ from typing import Callable, Iterable
 import numpy as np
 
 from .baseline import align
-from .data import ACTIVITY_NAMES, Subject, load_subject
+from .data import ACTIVITY_NAMES, UNKNOWN_ACTIVITY, Subject, load_subject
 
 # Activities involving sustained arm motion, where wrist PPG degrades.
 MOVING_CODES = (2, 4, 7)  # stairs, cycling, walking
@@ -40,6 +40,10 @@ def score(subject: Subject, pred: np.ndarray) -> Result:
     err = np.abs(pred - truth)
     codes = subject.window_activity()[: len(pred)]
     moving = np.isin(codes, MOVING_CODES)
+    # Windows with no activity label belong in neither bucket; counting
+    # them as rest would dilute the rest score with unknown conditions.
+    known = codes != UNKNOWN_ACTIVITY
+    resting = known & ~moving
 
     per_activity = {}
     for code in sorted(set(codes.tolist())):
@@ -51,7 +55,7 @@ def score(subject: Subject, pred: np.ndarray) -> Result:
         mae_overall=float(err.mean()),
         # nan rather than 0 when a subject has no windows of that kind,
         # so an absent condition never looks like a perfect score.
-        mae_rest=float(err[~moving].mean()) if (~moving).any() else float("nan"),
+        mae_rest=float(err[resting].mean()) if resting.any() else float("nan"),
         mae_motion=float(err[moving].mean()) if moving.any() else float("nan"),
         n_windows=len(pred),
         per_activity=per_activity,

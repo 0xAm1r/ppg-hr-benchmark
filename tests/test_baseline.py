@@ -150,3 +150,30 @@ def test_accel_method_survives_motion_artifact():
 
     fixed = accel.estimate_hr(subj)
     assert np.allclose(fixed, 75.0, atol=1.5), fixed[:5]
+
+
+def test_uncovered_windows_are_not_counted_as_rest():
+    """Windows the activity channel cannot cover must not dilute the rest score.
+
+    Labelling them 0 ("transient") would quietly move motion windows
+    into the rest bucket and flatter every estimator.
+    """
+    from ppg_hr.data import UNKNOWN_ACTIVITY, Subject
+    from ppg_hr.evaluate import score
+
+    n = 20
+    subj = Subject(
+        sid="TEST",
+        ppg=np.zeros(int(64 * 18)),
+        acc=np.zeros((int(32 * 18), 3)),
+        hr=np.full(n, 70.0),
+        activity=np.full(4 * 18, 7.0),  # walking, but covers only some windows
+    )
+    codes = subj.window_activity()
+    assert (codes == UNKNOWN_ACTIVITY).any(), "expected uncovered windows"
+    assert not (codes == 0).any(), "uncovered windows must not become 'transient'"
+
+    r = score(subj, np.full(n, 75.0))
+    # Every covered window is walking, so there is no rest condition at all.
+    assert np.isnan(r.mae_rest), r.mae_rest
+    assert np.isclose(r.mae_motion, 5.0)

@@ -31,8 +31,12 @@ STEP_S = 2.0
 
 RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
 
+# Windows the activity channel does not cover.
+UNKNOWN_ACTIVITY = -1
+
 # Numeric activity codes used in the dataset's activity channel.
 ACTIVITY_NAMES = {
+    UNKNOWN_ACTIVITY: "unknown",
     0: "transient",
     1: "sitting",
     2: "stairs",
@@ -53,7 +57,7 @@ class Subject:
     ppg: np.ndarray  # (n,) wrist PPG at 64 Hz
     acc: np.ndarray  # (n, 3) wrist accelerometer at 32 Hz
     hr: np.ndarray  # (n_windows,) ECG-derived HR, one per 2 s
-    activity: np.ndarray  # (n,) activity code at 4 Hz
+    activity: np.ndarray  # (n,) activity code, ~4 Hz
 
     @property
     def duration_s(self) -> float:
@@ -65,14 +69,22 @@ class Subject:
         return starts + WINDOW_S / 2.0
 
     def window_activity(self) -> np.ndarray:
-        """Dominant activity code for each labelled window."""
+        """Dominant activity code for each labelled window.
+
+        Windows the activity channel cannot cover are marked UNKNOWN
+        rather than defaulting to a real code: silently calling them
+        "transient" would move motion windows into the rest bucket and
+        flatter every estimator's motion score.
+        """
         fs_act = len(self.activity) / self.duration_s
-        codes = np.zeros(len(self.hr), dtype=int)
+        codes = np.full(len(self.hr), UNKNOWN_ACTIVITY, dtype=int)
         for i in range(len(self.hr)):
             a = int(i * STEP_S * fs_act)
             b = int((i * STEP_S + WINDOW_S) * fs_act)
             seg = self.activity[a:b]
-            codes[i] = np.bincount(seg.astype(int)).argmax() if len(seg) else 0
+            seg = seg[seg >= 0]  # guard: the channel carries occasional -1
+            if len(seg):
+                codes[i] = np.bincount(seg.astype(int)).argmax()
         return codes
 
 
