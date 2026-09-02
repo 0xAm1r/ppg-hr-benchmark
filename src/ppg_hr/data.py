@@ -99,19 +99,42 @@ def subject_path(sid: str) -> Path:
     return matches[0]
 
 
+def _require(d: dict, key: str, where: str) -> object:
+    """Fetch a key, reporting what was actually there when it is absent.
+
+    A bare KeyError after an hour-long download says nothing useful, so
+    unexpected layouts name the keys the file does contain.
+    """
+    if key not in d:
+        raise KeyError(f"{where}: expected '{key}', found {sorted(d)}")
+    return d[key]
+
+
 def load_subject(sid: str = "S1") -> Subject:
     """Load one subject by id, e.g. 'S1'."""
-    with open(subject_path(sid), "rb") as f:
+    path = subject_path(sid)
+    with open(path, "rb") as f:
         # The pickles were written under Python 2 and carry latin1 strings.
         d = pickle.load(f, encoding="latin1")
 
-    sig = d["signal"]["wrist"]
+    signal = _require(d, "signal", f"{path.name}")
+    wrist = _require(signal, "wrist", f"{path.name}:signal")
+    ppg = np.asarray(_require(wrist, "BVP", f"{path.name}:signal.wrist"), dtype=float)
+    acc = np.asarray(_require(wrist, "ACC", f"{path.name}:signal.wrist"), dtype=float)
+    hr = np.asarray(_require(d, "label", f"{path.name}"), dtype=float)
+    activity = np.asarray(_require(d, "activity", f"{path.name}"), dtype=float)
+
+    if acc.ndim != 2 or acc.shape[1] != 3:
+        raise ValueError(f"{path.name}: expected 3-axis ACC, got shape {acc.shape}")
+    if not hr.size:
+        raise ValueError(f"{path.name}: no heart-rate labels")
+
     return Subject(
         sid=sid,
-        ppg=np.asarray(sig["BVP"], dtype=float).ravel(),
-        acc=np.asarray(sig["ACC"], dtype=float).reshape(-1, 3),
-        hr=np.asarray(d["label"], dtype=float).ravel(),
-        activity=np.asarray(d["activity"], dtype=float).ravel(),
+        ppg=ppg.ravel(),
+        acc=acc,
+        hr=hr.ravel(),
+        activity=activity.ravel(),
     )
 
 
