@@ -177,3 +177,33 @@ def test_uncovered_windows_are_not_counted_as_rest():
     # Every covered window is walking, so there is no rest condition at all.
     assert np.isnan(r.mae_rest), r.mae_rest
     assert np.isclose(r.mae_motion, 5.0)
+
+
+def test_streaming_matches_offline_estimator():
+    """The device-shaped estimator must agree with the offline one.
+
+    A port that silently drifts from the reference is worse than no
+    port, so this pins them together on a clean signal. The tolerance
+    reflects the smaller FFT the streaming version uses.
+    """
+    from ppg_hr.streaming import StreamingHR
+
+    sig = synth(75.0, 60.0)
+    offline = baseline.estimate_hr(sig)
+    online = StreamingHR(nfft=4096).run(sig)
+
+    assert len(online) > 0
+    n = min(len(offline), len(online))
+    assert np.allclose(offline[:n], online[:n], atol=1.0), (offline[:5], online[:5])
+
+
+def test_streaming_memory_is_bounded():
+    """Working set must not grow with signal length."""
+    from ppg_hr.streaming import StreamingHR
+
+    est = StreamingHR()
+    before = est.memory_bytes
+    for s in synth(75.0, 120.0):
+        est.push(s)
+    assert est.memory_bytes == before
+    assert len(est._buf) == est.n

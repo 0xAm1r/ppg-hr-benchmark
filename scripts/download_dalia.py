@@ -21,11 +21,12 @@ from pathlib import Path
 URL = "https://archive.ics.uci.edu/static/public/495/ppg+dalia.zip"
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
 
-# Abort only after 5 minutes below 500 B/s. Since nothing can be
-# resumed, a premature abort costs the whole transfer — so this errs
-# heavily towards waiting rather than retrying.
-SPEED_LIMIT = 500
-SPEED_TIME = 300
+# The mirror pauses for minutes mid-transfer, and nothing can be
+# resumed, so a premature abort throws away the entire download —
+# observed at 1231 MB after 45 minutes. Wait out pauses up to 20
+# minutes; only a genuinely dead connection should end an attempt.
+SPEED_LIMIT = 100
+SPEED_TIME = 1200
 MAX_ATTEMPTS = 6
 
 
