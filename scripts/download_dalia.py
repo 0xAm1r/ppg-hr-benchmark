@@ -22,9 +22,16 @@ URL = "https://archive.ics.uci.edu/static/public/495/ppg+dalia.zip"
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
 
 # The mirror drops the connection at random points deep into the
-# transfer (curl 18 and 56, observed at 122, 488, 701 and 1231 MB) and
-# does not honour Range requests, so every drop costs the whole file.
-# Tolerate long pauses, and let curl retry the connection itself.
+# transfer (curl 18 and 56, observed at 122, 222, 488, 701 and 1231 MB)
+# and does not honour Range requests, so every drop costs the whole
+# file. curl's own --retry makes this worse, not better: it reconnects
+# from byte zero, silently discarding whatever had arrived.
+#
+# If this script keeps failing, fetch the archive with a browser --
+# which handles these drops far better -- and point the tools at it:
+#     PPG_HR_DATA=/path/to/extracted python scripts/benchmark.py
+# or drop the zip at data/raw/ppg_dalia.zip and re-run this script,
+# which will verify and unpack it without re-downloading.
 SPEED_LIMIT = 100
 SPEED_TIME = 1200
 
@@ -53,7 +60,6 @@ def fetch(url: str, dest: Path) -> None:
                 "curl", "-L", "--fail", "--progress-bar",
                 "--speed-limit", str(SPEED_LIMIT),
                 "--speed-time", str(SPEED_TIME),
-                "--retry", "10", "--retry-delay", "15", "--retry-all-errors",
                 "-H", f"User-Agent: {BROWSER_UA}",
                 "-H", f"Referer: {REFERER}",
                 "-o", str(tmp), url,

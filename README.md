@@ -25,6 +25,13 @@ python scripts/download_dalia.py
 
 The archive is ~1.6 GB and unpacks to `data/raw/`, which is gitignored.
 
+**The UCI mirror is unreliable for a file this size.** It drops the
+connection at random points and does not support resume, so an
+interrupted transfer restarts from zero. If the script keeps failing,
+download the zip in a browser — which handles these drops far better —
+save it to `data/raw/ppg_dalia.zip`, and re-run the script: it will
+verify and unpack the existing file without downloading again.
+
 ## Setup
 
 ```bash
