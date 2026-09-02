@@ -52,7 +52,7 @@ pooled number hides exactly the failure this project is about.
 | method | status |
 | --- | --- |
 | bandpass + FFT dominant peak | implemented (`src/ppg_hr/baseline.py`) |
-| accelerometer-informed spectral subtraction (TROIKA-style) | next |
+| accelerometer-informed spectral notching (TROIKA-style) | implemented (`src/ppg_hr/accel.py`) |
 | streaming / fixed-memory reference implementation | later |
 
 ## Roadmap

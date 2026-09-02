@@ -7,13 +7,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ppg_hr import baseline, evaluate
+from ppg_hr import accel, baseline, evaluate
 from ppg_hr.data import available_subjects
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
 METHODS = {
     "baseline": lambda s: baseline.estimate_hr(s.ppg),
+    "accel": accel.estimate_hr,
 }
 
 

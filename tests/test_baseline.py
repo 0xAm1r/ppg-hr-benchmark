@@ -113,3 +113,40 @@ def test_absent_condition_is_nan_not_zero():
     r = score(subj, np.full(n, 75.0))
     assert np.isnan(r.mae_motion), r.mae_motion
     assert np.isclose(r.mae_rest, 5.0)
+
+
+def test_accel_method_survives_motion_artifact():
+    """The scenario that defeats the baseline, now with an accelerometer.
+
+    Same 75 bpm pulse buried under a stronger 2 Hz cadence tone, but the
+    accelerometer sees the cadence and not the pulse, so the estimator
+    can notch it out and recover the true rate.
+    """
+    from ppg_hr import accel
+    from ppg_hr.data import FS_ACC, Subject
+
+    seconds = 60.0
+    t_ppg = np.arange(0, seconds, 1.0 / FS_PPG)
+    t_acc = np.arange(0, seconds, 1.0 / FS_ACC)
+
+    pulse = np.sin(2 * np.pi * 1.25 * t_ppg)
+    cadence = 3.0 * np.sin(2 * np.pi * 2.0 * t_ppg)
+
+    # The accelerometer carries the cadence on all three axes, plus
+    # gravity on z, and is blind to the pulse.
+    swing = np.sin(2 * np.pi * 2.0 * t_acc)
+    acc = np.stack([swing, 0.5 * swing, 9.81 + 0.2 * swing], axis=1)
+
+    subj = Subject(
+        sid="TEST",
+        ppg=pulse + cadence,
+        acc=acc,
+        hr=np.full(27, 75.0),
+        activity=np.full(int(4 * seconds), 7),
+    )
+
+    naive = baseline.estimate_hr(subj.ppg)
+    assert np.allclose(naive, 120.0, atol=1.0), "baseline should fail here"
+
+    fixed = accel.estimate_hr(subj)
+    assert np.allclose(fixed, 75.0, atol=1.5), fixed[:5]
