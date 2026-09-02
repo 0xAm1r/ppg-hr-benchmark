@@ -16,6 +16,7 @@ dataset, so estimators are expected to produce one value per 2 s too.
 
 from __future__ import annotations
 
+import os
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,7 +30,12 @@ FS_ECG = 700.0
 WINDOW_S = 8.0
 STEP_S = 2.0
 
-RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
+# PPG_HR_DATA points the loader at a dataset held outside the repo —
+# useful when the archive was fetched separately, or for test fixtures.
+RAW = Path(
+    os.environ.get("PPG_HR_DATA")
+    or Path(__file__).resolve().parents[2] / "data" / "raw"
+)
 
 # Windows the activity channel does not cover.
 UNKNOWN_ACTIVITY = -1

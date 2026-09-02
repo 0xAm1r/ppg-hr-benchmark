@@ -16,8 +16,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ppg_hr import baseline
-from ppg_hr.data import ACTIVITY_NAMES, load_subject
+from ppg_hr import accel, baseline
+from ppg_hr.data import ACTIVITY_NAMES, UNKNOWN_ACTIVITY, load_subject
 
 FIGURES = Path(__file__).resolve().parents[1] / "figures"
 
@@ -28,11 +28,17 @@ MOVING = {2, 4, 7}  # stairs, cycling, walking
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--subject", default="S1")
+    ap.add_argument("--compare", action="store_true",
+                    help="overlay the accelerometer-informed estimate too")
     args = ap.parse_args()
 
     subj = load_subject(args.subject)
     pred = baseline.estimate_hr(subj.ppg)
     pred, truth = baseline.align(pred, subj.hr)
+    accel_pred = None
+    if args.compare:
+        accel_pred, _ = baseline.align(accel.estimate_hr(subj), subj.hr)
+        accel_pred = accel_pred[: len(pred)]
     t = subj.window_times()[: len(pred)] / 60.0  # minutes
     codes = subj.window_activity()[: len(pred)]
 
@@ -53,6 +59,9 @@ def main() -> None:
     ax.plot(t, truth, color="#222", lw=1.8, label="ECG ground truth")
     ax.plot(t, pred, color="#d62728", lw=1.0, alpha=0.85,
             label="PPG baseline (bandpass + FFT peak)")
+    if accel_pred is not None:
+        ax.plot(t, accel_pred, color="#1f77b4", lw=1.0, alpha=0.85,
+                label="accelerometer-informed")
     ax.set_ylabel("heart rate (bpm)")
     ax.set_title(
         f"{subj.sid}: wrist-PPG heart rate vs ECG ground truth "
@@ -61,17 +70,24 @@ def main() -> None:
     ax.legend(loc="upper left")
     ax.grid(alpha=0.25)
 
-    ax2.plot(t, err, color="#d62728", lw=0.9)
+    ax2.plot(t, err, color="#d62728", lw=0.9, label="baseline")
+    if accel_pred is not None:
+        ax2.plot(t, np.abs(accel_pred - truth), color="#1f77b4", lw=0.9,
+                 label="accel-informed")
+        ax2.legend(loc="upper left", fontsize=8)
     ax2.set_ylabel("|error| (bpm)")
     ax2.set_xlabel("time (minutes)")
     ax2.grid(alpha=0.25)
 
     FIGURES.mkdir(exist_ok=True)
-    out = FIGURES / f"{subj.sid}_baseline_vs_truth.png"
+    suffix = "_compare" if accel_pred is not None else ""
+    out = FIGURES / f"{subj.sid}_baseline_vs_truth{suffix}.png"
     fig.tight_layout()
     fig.savefig(out, dpi=150)
 
-    rest = ~moving
+    # Windows the activity channel does not cover belong in neither bucket.
+    known = codes != UNKNOWN_ACTIVITY
+    rest = known & ~moving
     print(f"subject         {subj.sid}")
     print(f"duration        {subj.duration_s / 60:.1f} min")
     print(f"windows         {len(pred)}")
@@ -80,6 +96,15 @@ def main() -> None:
         print(f"MAE at rest     {np.mean(err[rest]):6.2f} bpm")
     if moving.any():
         print(f"MAE in motion   {np.mean(err[moving]):6.2f} bpm")
+    if accel_pred is not None:
+        aerr = np.abs(accel_pred - truth)
+        print()
+        print("accelerometer-informed:")
+        print(f"  MAE overall   {aerr.mean():6.2f} bpm")
+        if rest.any():
+            print(f"  MAE at rest   {aerr[rest].mean():6.2f} bpm")
+        if moving.any():
+            print(f"  MAE in motion {aerr[moving].mean():6.2f} bpm")
     print()
     print("per activity:")
     for code in sorted(set(codes)):

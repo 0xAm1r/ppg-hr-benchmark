@@ -34,11 +34,18 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ## The first result
 
 ```bash
-.venv/bin/python scripts/first_plot.py --subject S1
+.venv/bin/python scripts/first_plot.py --subject S1 --compare
 ```
 
-Writes `figures/S1_baseline_vs_truth.png` and prints MAE overall, at rest,
-in motion, and per activity.
+Writes a figure to `figures/` and prints MAE overall, at rest, in motion,
+and per activity. `--compare` overlays the accelerometer-informed
+estimate on the baseline.
+
+If the archive was downloaded separately, point the loader at it:
+
+```bash
+PPG_HR_DATA=/path/to/extracted .venv/bin/python scripts/benchmark.py
+```
 
 ## Protocol
 

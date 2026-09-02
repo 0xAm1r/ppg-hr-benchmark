@@ -21,12 +21,19 @@ from pathlib import Path
 URL = "https://archive.ics.uci.edu/static/public/495/ppg+dalia.zip"
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
 
-# The mirror pauses for minutes mid-transfer, and nothing can be
-# resumed, so a premature abort throws away the entire download —
-# observed at 1231 MB after 45 minutes. Wait out pauses up to 20
-# minutes; only a genuinely dead connection should end an attempt.
+# The mirror drops the connection at random points deep into the
+# transfer (curl 18 and 56, observed at 122, 488, 701 and 1231 MB) and
+# does not honour Range requests, so every drop costs the whole file.
+# Tolerate long pauses, and let curl retry the connection itself.
 SPEED_LIMIT = 100
 SPEED_TIME = 1200
+
+# UCI is markedly more willing to serve a browser-shaped request.
+BROWSER_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+REFERER = "https://archive.ics.uci.edu/dataset/495/ppg+dalia"
 MAX_ATTEMPTS = 6
 
 
@@ -46,6 +53,9 @@ def fetch(url: str, dest: Path) -> None:
                 "curl", "-L", "--fail", "--progress-bar",
                 "--speed-limit", str(SPEED_LIMIT),
                 "--speed-time", str(SPEED_TIME),
+                "--retry", "10", "--retry-delay", "15", "--retry-all-errors",
+                "-H", f"User-Agent: {BROWSER_UA}",
+                "-H", f"Referer: {REFERER}",
                 "-o", str(tmp), url,
             ]
         )
