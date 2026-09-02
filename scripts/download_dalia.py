@@ -88,13 +88,20 @@ def main() -> None:
     RAW.mkdir(parents=True, exist_ok=True)
     zip_path = RAW / "ppg_dalia.zip"
 
-    if zip_path.exists() and not args.force:
+    # A browser saves the file under the name in the URL, so accept that
+    # spelling too rather than downloading 2.9 GB a second time.
+    existing = next(
+        (p for p in (zip_path, RAW / "ppg+dalia.zip") if p.exists()), None
+    )
+
+    if existing is not None and not args.force:
+        zip_path = existing
         print(f"archive already present: {zip_path}")
     else:
         free = shutil.disk_usage(RAW).free / 1e9
-        if free < 6:
-            raise SystemExit(f"only {free:.1f} GB free; need ~6 GB for zip + unpacked")
-        print(f"downloading {URL}\n  ~1.6 GB at ~80 KB/s — this takes hours, and cannot be resumed")
+        if free < 9:
+            raise SystemExit(f"only {free:.1f} GB free; need ~9 GB for zip + unpacked")
+        print(f"downloading {URL}\n  ~2.9 GB, cannot be resumed — a browser is more reliable")
         fetch(URL, zip_path)
 
     print("verifying archive")
@@ -104,8 +111,12 @@ def main() -> None:
         print("unpacking")
         z.extractall(RAW)
 
-    # Some mirrors nest a second zip inside the outer one.
-    for nested in RAW.rglob("PPG_FieldStudy.zip"):
+    # The outer archive holds a second zip (data.zip on the current
+    # mirror, PPG_FieldStudy.zip on others), so unpack whatever turns up
+    # rather than matching one hardcoded name.
+    for nested in sorted(RAW.rglob("*.zip")):
+        if nested == zip_path:
+            continue
         print(f"unpacking nested {nested.name}")
         with zipfile.ZipFile(nested) as z:
             z.extractall(nested.parent)

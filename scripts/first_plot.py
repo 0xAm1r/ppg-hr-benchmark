@@ -56,12 +56,15 @@ def main() -> None:
         ax.axvspan(t[a], t[min(b, len(t) - 1)], color="crimson", alpha=0.10, lw=0)
         ax2.axvspan(t[a], t[min(b, len(t) - 1)], color="crimson", alpha=0.10, lw=0)
 
-    ax.plot(t, truth, color="#222", lw=1.8, label="ECG ground truth")
-    ax.plot(t, pred, color="#d62728", lw=1.0, alpha=0.85,
+    # Estimates are drawn thin and translucent: per-window jitter is the
+    # honest picture, but at 4600 windows it buries the ground truth if
+    # given equal weight.
+    ax.plot(t, pred, color="#d62728", lw=0.6, alpha=0.5,
             label="PPG baseline (bandpass + FFT peak)")
     if accel_pred is not None:
-        ax.plot(t, accel_pred, color="#1f77b4", lw=1.0, alpha=0.85,
+        ax.plot(t, accel_pred, color="#1f77b4", lw=0.6, alpha=0.5,
                 label="accelerometer-informed")
+    ax.plot(t, truth, color="#111", lw=2.0, label="ECG ground truth", zorder=5)
     ax.set_ylabel("heart rate (bpm)")
     ax.set_title(
         f"{subj.sid}: wrist-PPG heart rate vs ECG ground truth "
@@ -70,12 +73,17 @@ def main() -> None:
     ax.legend(loc="upper left")
     ax.grid(alpha=0.25)
 
-    ax2.plot(t, err, color="#d62728", lw=0.9, label="baseline")
+    # A 30-window (1 minute) rolling mean: per-window error is too noisy
+    # to compare methods by eye, and the trend is what matters here.
+    def smooth(x, w=30):
+        return np.convolve(x, np.ones(w) / w, mode="same")
+
+    ax2.plot(t, smooth(err), color="#d62728", lw=1.2, label="baseline")
     if accel_pred is not None:
-        ax2.plot(t, np.abs(accel_pred - truth), color="#1f77b4", lw=0.9,
-                 label="accel-informed")
-        ax2.legend(loc="upper left", fontsize=8)
-    ax2.set_ylabel("|error| (bpm)")
+        ax2.plot(t, smooth(np.abs(accel_pred - truth)), color="#1f77b4",
+                 lw=1.2, label="accel-informed")
+    ax2.legend(loc="upper left", fontsize=8)
+    ax2.set_ylabel("|error|, 1 min mean\n(bpm)")
     ax2.set_xlabel("time (minutes)")
     ax2.grid(alpha=0.25)
 

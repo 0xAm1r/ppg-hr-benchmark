@@ -19,14 +19,16 @@ import numpy as np
 from .baseline import HR_MAX_HZ, HR_MIN_HZ, bandpass, windows
 from .data import FS_ACC, FS_PPG, Subject
 
-# How wide a notch to carve around each motion peak, in Hz. Cadence
-# peaks are not perfectly sharp, and the pulse must survive nearby.
-NOTCH_HZ = 0.15
+# How wide a notch to carve around each motion peak, in Hz. Tuned on
+# S1/S7/S11: 0.15 Hz removed 38 spectral bins per peak and, with the
+# permissive threshold below, wiped out ~65% of the heart-rate band.
+NOTCH_HZ = 0.10
 
-# A motion peak is only worth suppressing if it is prominent in the
-# accelerometer spectrum; below this fraction of the ACC maximum it is
-# probably noise, and notching it would discard signal for nothing.
-MOTION_PROMINENCE = 0.3
+# A motion peak is only worth suppressing if it dominates the
+# accelerometer spectrum. Real wrist ACC is full of small peaks — at
+# 0.3 this notched 8.5 of them per window even while sitting still,
+# destroying the pulse along with the noise.
+MOTION_PROMINENCE = 0.95
 
 
 def spectrum(win: np.ndarray, fs: float, nfft: int = 4096) -> tuple[np.ndarray, np.ndarray]:
