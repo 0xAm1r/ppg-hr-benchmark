@@ -72,3 +72,44 @@ def test_motion_artifact_defeats_baseline():
     cadence = 3.0 * np.sin(2 * np.pi * 2.0 * t)
     est = baseline.estimate_hr(pulse + cadence)
     assert np.allclose(est, 120.0, atol=1.0), est[:5]
+
+
+def test_score_separates_rest_and_motion():
+    """Scoring splits error by activity and never scores an absent condition."""
+    from ppg_hr.data import Subject
+    from ppg_hr.evaluate import score
+
+    n = 10
+    # Activity channel is 4 Hz; windows are 8 s hopping 2 s.
+    activity = np.concatenate([np.full(4 * 12, 1), np.full(4 * 12, 7)])
+    subj = Subject(
+        sid="TEST",
+        ppg=np.zeros(int(64 * 24)),
+        acc=np.zeros((int(32 * 24), 3)),
+        hr=np.full(n, 70.0),
+        activity=activity,
+    )
+    pred = np.full(n, 75.0)  # a constant 5 bpm error everywhere
+    r = score(subj, pred)
+    assert np.isclose(r.mae_overall, 5.0)
+    assert np.isclose(r.mae_rest, 5.0)
+    assert np.isclose(r.mae_motion, 5.0)
+    assert "sitting" in r.per_activity and "walking" in r.per_activity
+
+
+def test_absent_condition_is_nan_not_zero():
+    """A subject who never moves must not score 0.0 for motion."""
+    from ppg_hr.data import Subject
+    from ppg_hr.evaluate import score
+
+    n = 5
+    subj = Subject(
+        sid="TEST",
+        ppg=np.zeros(int(64 * 18)),
+        acc=np.zeros((int(32 * 18), 3)),
+        hr=np.full(n, 70.0),
+        activity=np.full(4 * 18, 1),  # sitting throughout
+    )
+    r = score(subj, np.full(n, 75.0))
+    assert np.isnan(r.mae_motion), r.mae_motion
+    assert np.isclose(r.mae_rest, 5.0)
