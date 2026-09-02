@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.DS_Store
+
+# Data is large and redistributed under its own terms — never commit it.
+data/raw/
+data/interim/
+data/processed/
+
+# Generated outputs
+figures/
+results/
