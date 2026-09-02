@@ -1,0 +1,74 @@
+"""Sanity checks for the baseline estimator, using synthetic signals.
+
+These do not need the dataset: a clean sinusoid at a known frequency is
+enough to catch windowing, scaling and off-by-one errors before real
+data is involved.
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from ppg_hr import baseline
+from ppg_hr.data import FS_PPG, STEP_S, WINDOW_S
+
+
+def synth(bpm: float, seconds: float, fs: float = FS_PPG) -> np.ndarray:
+    t = np.arange(0, seconds, 1.0 / fs)
+    return np.sin(2 * np.pi * (bpm / 60.0) * t)
+
+
+def test_recovers_known_rate():
+    """A clean 75 bpm sinusoid should come back as 75 bpm."""
+    est = baseline.estimate_hr(synth(75.0, 60.0))
+    assert len(est) > 0
+    assert np.allclose(est, 75.0, atol=1.0), est[:5]
+
+
+def test_window_count_matches_labelling():
+    """One estimate per STEP_S, after one full WINDOW_S has elapsed."""
+    seconds = 60.0
+    est = baseline.estimate_hr(synth(75.0, seconds))
+    expected = int((seconds - WINDOW_S) / STEP_S) + 1
+    assert len(est) == expected, (len(est), expected)
+
+
+def test_windows_shorter_than_one_window():
+    """Too-short input yields no estimates rather than raising."""
+    assert len(baseline.estimate_hr(synth(75.0, 4.0))) == 0
+
+
+def test_bandpass_rejects_out_of_band():
+    """A 0.05 Hz drift is attenuated; the in-band pulse survives."""
+    t = np.arange(0, 60, 1.0 / FS_PPG)
+    drift = 10.0 * np.sin(2 * np.pi * 0.05 * t)
+    pulse = np.sin(2 * np.pi * 1.25 * t)
+    out = baseline.bandpass(drift + pulse)
+    # Drift dominates the raw signal but must not dominate the filtered one.
+    assert np.std(out) < np.std(drift + pulse)
+    est = baseline.estimate_hr(drift + pulse)
+    assert np.allclose(est, 75.0, atol=1.5), est[:5]
+
+
+def test_mae_and_align():
+    """MAE trims to the shorter series and averages absolute error."""
+    pred = np.array([60.0, 70.0, 80.0, 90.0])
+    truth = np.array([62.0, 68.0, 80.0])
+    assert baseline.mae(pred, truth) == 4.0 / 3.0
+
+
+def test_motion_artifact_defeats_baseline():
+    """The documented failure: a strong cadence tone captures the peak.
+
+    This is the premise of the whole project, so it is worth pinning:
+    when arm swing at 2 Hz (120 bpm) is stronger than a 75 bpm pulse,
+    the naive estimator locks onto the artifact.
+    """
+    t = np.arange(0, 60, 1.0 / FS_PPG)
+    pulse = np.sin(2 * np.pi * 1.25 * t)
+    cadence = 3.0 * np.sin(2 * np.pi * 2.0 * t)
+    est = baseline.estimate_hr(pulse + cadence)
+    assert np.allclose(est, 120.0, atol=1.0), est[:5]

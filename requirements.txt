@@ -5,3 +5,4 @@ pandas
 wfdb
 neurokit2
 heartpy
+pytest
