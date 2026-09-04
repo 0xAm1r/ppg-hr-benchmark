@@ -207,3 +207,108 @@ def test_streaming_memory_is_bounded():
         est.push(s)
     assert est.memory_bytes == before
     assert len(est._buf) == est.n
+
+
+def test_tracking_delays_but_does_not_prevent_a_cadence_capture():
+    """Documents a known weakness: a sustained loud artifact still wins.
+
+    The baseline locks onto a 120 bpm artifact 3x the 75 bpm pulse
+    immediately. Tracking holds the correct rate for several windows
+    after the artifact appears -- which is the mechanism working -- but
+    confidence converges to score/(1 - SCORE_DECAY), so a persistently
+    louder peak overtakes the true track in the end.
+
+    This pins the real behaviour rather than the desired behaviour. See
+    SURVIVAL_SCORE in tracking.py: the floor that fixes this case costs
+    accuracy on every real subject, so the trade is currently refused.
+    """
+    from ppg_hr import tracking
+    from ppg_hr.data import FS_ACC, Subject
+
+    seconds = 90.0
+    t_ppg = np.arange(0, seconds, 1.0 / FS_PPG)
+    t_acc = np.arange(0, seconds, 1.0 / FS_ACC)
+
+    pulse = np.sin(2 * np.pi * 1.25 * t_ppg)
+    # Cadence starts only after the tracker has settled on the pulse.
+    cadence = 3.0 * np.sin(2 * np.pi * 2.0 * t_ppg) * (t_ppg > 30.0)
+    swing = np.sin(2 * np.pi * 2.0 * t_acc) * (t_acc > 30.0)
+    acc = np.stack([swing, 0.5 * swing, 9.81 + 0.2 * swing], axis=1)
+
+    subj = Subject(
+        sid="TEST",
+        ppg=pulse + cadence,
+        acc=acc,
+        hr=np.full(42, 75.0),
+        activity=np.full(int(4 * seconds), 7.0),
+    )
+
+    # The baseline is captured from the very first window it appears.
+    base = baseline.estimate_hr(subj.ppg)
+    assert np.allclose(base[-5:], 120.0, atol=1.0)
+
+    est = tracking.estimate_hr(subj)
+    # Tracking is still correct where the pulse is alone ...
+    assert np.allclose(est[10], 75.0, atol=2.0), est[:14]
+    # ... and survives the artifact's onset for at least a window,
+    # which the memoryless baseline does not.
+    onset = int(30.0 / 2.0) - 4  # first window containing cadence
+    assert np.allclose(est[onset + 1], 75.0, atol=2.0), est[onset:onset + 6]
+    # But it does not hold indefinitely. Asserted so that fixing it
+    # fails this test loudly rather than passing unnoticed.
+    assert np.allclose(est[-1], 120.0, atol=2.0), est[-5:]
+
+
+def test_tracking_retires_a_stale_track_immediately():
+    """MAX_MISSES must stay at 1: a coasting track is the worst failure.
+
+    A track with no candidate inside its drift budget has already lost
+    the pulse. Letting it coast measured catastrophically worse (S7:
+    8.7 bpm at 1 miss, 13.9 at 3, 47.6 at 10), because it keeps
+    outranking tracks that can still see a real peak.
+    """
+    from ppg_hr import tracking
+
+    assert tracking.MAX_MISSES == 1
+
+
+def test_tracking_follows_a_real_rate_change():
+    """A genuine ramp must be tracked, not suppressed by continuity."""
+    from ppg_hr import tracking
+    from ppg_hr.data import FS_ACC, Subject
+
+    seconds = 120.0
+    t = np.arange(0, seconds, 1.0 / FS_PPG)
+    # 60 -> 100 bpm over two minutes: well inside the drift budget.
+    bpm = 60.0 + 40.0 * (t / seconds)
+    ppg = np.sin(2 * np.pi * np.cumsum(bpm / 60.0) / FS_PPG)
+    acc = np.zeros((int(FS_ACC * seconds), 3))
+
+    subj = Subject(
+        sid="TEST", ppg=ppg, acc=acc,
+        hr=np.full(57, 80.0), activity=np.full(int(4 * seconds), 1.0),
+    )
+    est = tracking.estimate_hr(subj)
+    assert est[0] < 70.0, est[:5]
+    assert est[-1] > 90.0, est[-5:]
+
+
+def test_oracle_bounds_every_estimator():
+    """The oracle is a ceiling: no real estimator may beat it."""
+    from ppg_hr import tracking
+    from ppg_hr.data import FS_ACC, Subject
+
+    rng = np.random.default_rng(0)
+    seconds = 60.0
+    t = np.arange(0, seconds, 1.0 / FS_PPG)
+    ppg = np.sin(2 * np.pi * 1.2 * t) + 0.5 * rng.standard_normal(len(t))
+    subj = Subject(
+        sid="TEST", ppg=ppg,
+        acc=np.zeros((int(FS_ACC * seconds), 3)),
+        hr=np.full(27, 72.0), activity=np.full(int(4 * seconds), 1.0),
+    )
+    oracle = tracking.oracle_hr(subj)
+    n = min(len(oracle), len(subj.hr))
+    o_mae = np.abs(oracle[:n] - subj.hr[:n]).mean()
+    for pred in (baseline.estimate_hr(subj.ppg), tracking.estimate_hr(subj)):
+        assert o_mae <= np.abs(pred[:n] - subj.hr[:n]).mean() + 1e-9

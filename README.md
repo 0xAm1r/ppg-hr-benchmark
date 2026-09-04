@@ -61,25 +61,88 @@ the dataset's own labelling. The metric is mean absolute error in bpm,
 reported separately for stationary and motion-heavy activities — a single
 pooled number hides exactly the failure this project is about.
 
+The dataset's `transient` code (the hand-over between activities) is
+reported as its own column rather than folded into rest. It is a
+quarter of all windows on some subjects and carries several times the
+error of real sitting, so counting it as rest inflated that column by
+~3.4 bpm and understated how good the estimators are when still.
+
 ## Methods
 
 | method | status |
 | --- | --- |
 | bandpass + FFT dominant peak | implemented (`src/ppg_hr/baseline.py`) |
 | accelerometer-informed spectral notching (TROIKA-style) | implemented (`src/ppg_hr/accel.py`) |
+| multi-hypothesis spectral peak tracking | implemented (`src/ppg_hr/tracking.py`) |
 | streaming / fixed-memory reference implementation | implemented (`src/ppg_hr/streaming.py`) |
+
+## Results
+
+Mean MAE in bpm across all 15 subjects, 8 s windows hopping 2 s:
+
+| method | overall | rest | transient | motion |
+| --- | --- | --- | --- | --- |
+| baseline | 17.81 | 11.74 | 21.76 | 30.55 |
+| accel notching | 17.86 | 11.92 | 21.56 | 30.46 |
+| tracking + accel prior | 17.90 | 12.44 | 22.11 | 28.49 |
+| **tracking** | **16.43** | **11.08** | 20.31 | **27.55** |
+| *oracle (ceiling)* | *3.28* | | | |
+
+`python scripts/benchmark.py --method tracking --oracle`
+
+### What the numbers say
+
+**The pulse is usually present; the selection rule is what fails.** A
+spectral peak within 5 bpm of the ECG truth exists in 75-91% of
+windows, but is the *loudest* peak only 35-55% of the time under
+motion. An oracle picking the best available peak each window scores
+**3.28 bpm** against the baseline's 17.81. That gap is the whole
+problem, and it is a selection problem, not a sensing one.
+
+**Tracking captures about 10% of that headroom.** Continuity across
+windows -- a heart rate cannot jump 60 bpm in 2 s -- beats the baseline
+on 10 of 15 subjects overall and on 13 of 15 in motion. The largest
+wins are S5 (41.7 -> 31.3) and S6 (24.5 -> 20.1); the largest loss is
+S9 (24.3 -> 25.1).
+
+**The accelerometer has now failed twice, in opposite directions.**
+Notching (deleting motion frequencies) gained 0.09 bpm. Using the same
+information as a soft penalty inside the tracker made things *worse*
+than tracking alone (17.90 vs 16.43), losing on 5 of 6 subjects
+sampled. Two opposite implementations of one idea both failing is
+evidence against the premise, not against the code: on this dataset,
+wrist ACC does not cleanly identify which spectral peak is the
+artifact. Kept as `--method tracking-acc` so the ablation is
+reproducible rather than asserted.
+
+**Known weakness.** A sustained artifact louder than the pulse still
+captures the tracker eventually, because confidence converges to a
+multiple of per-window score. The fix -- crediting persistence over
+amplitude -- costs accuracy on every real subject (overall MAE 18.1 ->
+21.7 as the floor rises), so it is currently refused and documented in
+`SURVIVAL_SCORE`. This says the confidence model needs rethinking, not
+retuning.
 
 ## Roadmap
 
-1. Baseline, and a plot that shows it failing.
-2. Use the accelerometer to suppress motion frequencies before picking a peak.
+1. ~~Baseline, and a plot that shows it failing.~~
+2. ~~Use the accelerometer to suppress motion frequencies before picking a
+   peak.~~ Done, and it does not work -- see Results.
    Reference: Zhang, Pi & Liu, *TROIKA: A General Framework for Heart Rate
    Monitoring Using Wrist-Type Photoplethysmographic Signals During Intensive
    Physical Exercise*, IEEE TBME 2015.
-3. Evaluate across all 15 subjects, with per-activity breakdowns.
-4. Constrain the winning method to embedded limits: streaming input, fixed
+3. ~~Evaluate across all 15 subjects, with per-activity breakdowns.~~
+4. ~~Track spectral peaks across windows instead of deciding each one
+   independently.~~ Done: 17.81 -> 16.43 overall, 30.55 -> 27.55 in motion.
+5. Rework the confidence model so persistence and amplitude are not summed
+   into one quantity -- the current weakness documented above.
+6. Close more of the 3.28 bpm oracle gap. Tracking takes ~10% of it; the
+   remaining 13 bpm is what a better selection rule is worth.
+7. Constrain the winning method to embedded limits: streaming input, fixed
    memory, no whole-array numpy. Measure and document the cost.
-5. Port to an nRF52840 DK with a MAX30102 PPG breakout, running Zephyr.
+8. Port to an nRF52840 DK with a MAX30102 PPG breakout, running Zephyr.
+   Deferred until the algorithm settles: tracking changes the streaming
+   estimator's state and memory profile, so porting now means porting twice.
 
 ## Layout
 
