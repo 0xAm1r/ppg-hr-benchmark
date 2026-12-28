@@ -12,3 +12,4 @@ data/processed/
 # Generated outputs
 figures/
 results/
+.pytest_cache/

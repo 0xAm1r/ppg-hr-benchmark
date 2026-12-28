@@ -4,11 +4,8 @@ A single pooled MAE hides the whole problem: an estimator can look
 respectable overall while failing completely whenever the subject moves.
 Everything here reports rest and motion separately.
 
-"Rest" means genuinely stationary. The dataset's "transient" code marks
-the hand-over between activities, which is neither: it is a quarter of
-all windows on some subjects and carries several times the error of
-real sitting, so folding it into rest inflates that column by ~6 bpm
-and hides how good the estimators actually are when still.
+"Rest" is shorthand for the remaining labelled activities, including
+table soccer. Transitions and missing labels are excluded from this group.
 """
 
 from __future__ import annotations
@@ -98,6 +95,12 @@ def evaluate(
     return results
 
 
+def _mean(values):
+    """Missing conditions stay undefined even if absent for every subject."""
+    observed = [value for value in values if np.isfinite(value)]
+    return np.mean(observed) if observed else float("nan")
+
+
 def summarise(results: list[Result]) -> str:
     """A table of per-subject scores, with the mean across subjects."""
     show_oracle = any(np.isfinite(r.mae_oracle) for r in results)
@@ -120,11 +123,11 @@ def summarise(results: list[Result]) -> str:
     mean = (
         f"{'mean':>8}  {'':>7}  "
         f"{np.mean([r.mae_overall for r in results]):>7.2f}  "
-        f"{np.nanmean([r.mae_rest for r in results]):>7.2f}  "
-        f"{np.nanmean([r.mae_transient for r in results]):>7.2f}  "
-        f"{np.nanmean([r.mae_motion for r in results]):>7.2f}"
+        f"{_mean([r.mae_rest for r in results]):>7.2f}  "
+        f"{_mean([r.mae_transient for r in results]):>7.2f}  "
+        f"{_mean([r.mae_motion for r in results]):>7.2f}"
     )
     if show_oracle:
-        mean += f"  {np.nanmean([r.mae_oracle for r in results]):>7.2f}"
+        mean += f"  {_mean([r.mae_oracle for r in results]):>7.2f}"
     lines.append(mean)
     return "\n".join(lines)

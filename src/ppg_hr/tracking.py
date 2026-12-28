@@ -3,7 +3,7 @@
 The baseline and the notching estimator both decide each window from
 scratch, and both lose to the same failure: during motion the cadence
 peak is simply louder than the pulse. Notching tried to delete that
-peak and gained 0.09 bpm, because deleting a band also deletes the
+peak and gained 0.09 bpm in motion, because deleting a band also deletes the
 pulse whenever the two coincide -- which is exactly when it matters.
 
 The measurement that motivates this module is that the pulse is
@@ -39,13 +39,13 @@ subtraction that gets copied from it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
 from .accel import acc_magnitude, spectrum
 from .baseline import bandpass, windows
-from .data import FS_ACC, FS_PPG, STEP_S, Subject
+from .data import FS_ACC, FS_PPG, Subject
 
 # Physiological rate of change. A 2 s hop cannot carry a real heart
 # rate more than a few bpm. Measured on S1/S5/S6/S7/S9/S11: 8 bpm beats
@@ -173,13 +173,11 @@ class _Track:
     rate: float
     confidence: float = 0.0
     misses: int = 0
-    history: list[float] = field(default_factory=list)
 
     def update(self, rate: float, score: float) -> None:
         self.rate = rate
         self.confidence = SCORE_DECAY * self.confidence + score
         self.misses = 0
-        self.history.append(rate)
 
     def miss(self) -> None:
         self.confidence *= SCORE_DECAY
@@ -259,9 +257,6 @@ def estimate_hr(subject: Subject, use_acc: bool = False) -> np.ndarray:
                 # artifact straight back in the output (S1 13.7 -> 17.8).
                 # Starting from zero forces it to out-earn the leader
                 # over several windows before it can take over.
-                # Seeded at zero: a track that has existed for one
-                # window has survived nothing, and must out-persist the
-                # incumbent to take over.
                 seed = _Track(rate=float(rates[j]))
                 seed.update(float(rates[j]), float(weight[j]))
                 tracks.append(seed)

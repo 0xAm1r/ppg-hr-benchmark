@@ -1,6 +1,6 @@
 """Loader tests, using synthetic pickles in PPG-DaLiA's documented layout.
 
-The real dataset is a 1.6 GB download, so these build files in the same
+The real dataset is a 2.7 GB download, so these build files in the same
 shape instead. They exist mainly so a malformed archive fails with a
 message that says what is wrong, rather than a bare KeyError.
 """
@@ -77,3 +77,38 @@ def test_missing_subject_points_at_the_download(tmp_path, monkeypatch):
     monkeypatch.setattr(data, "RAW", tmp_path)
     with pytest.raises(FileNotFoundError, match="download_dalia"):
         data.load_subject("S1")
+
+
+def test_compact_archive_verifies_and_preserves_input_channels(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import zipfile
+
+    from scripts import download_dalia
+
+    raw = valid()
+    raw["signal"]["chest"] = {"ECG": np.zeros(42000)}
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as archive:
+        for i in range(1, 16):
+            archive.writestr(f"PPG_FieldStudy/S{i}/S{i}.pkl", pickle.dumps(raw))
+    source = tmp_path / "uci.zip"
+    with zipfile.ZipFile(source, "w") as outer:
+        outer.writestr("data.zip", inner.getvalue())
+    dest = tmp_path / "processed"
+    with pytest.raises(SystemExit, match="checksum"):
+        download_dalia.compact(source, dest)
+    assert not dest.exists()
+
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    monkeypatch.setattr(download_dalia, "ARCHIVE_SHA256", digest)
+    download_dalia.compact(source, dest)
+    monkeypatch.setattr(data, "RAW", dest)
+    assert data.available_subjects() == [f"S{i}" for i in range(1, 16)]
+    subject = data.load_subject("S1")
+    np.testing.assert_array_equal(subject.ppg, raw["signal"]["wrist"]["BVP"].ravel())
+    np.testing.assert_array_equal(subject.acc, raw["signal"]["wrist"]["ACC"])
+    np.testing.assert_array_equal(subject.hr, raw["label"])
+    np.testing.assert_array_equal(subject.activity, raw["activity"].ravel())
+    with (dest / "S1" / "S1.pkl").open("rb") as stream:
+        assert set(pickle.load(stream)["signal"]) == {"wrist"}

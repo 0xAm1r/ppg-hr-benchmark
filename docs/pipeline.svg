@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 414" width="1080" height="414" role="img" aria-labelledby="title description">
+  <title id="title">Wrist signals, spectral estimators and ECG evaluation</title>
+  <desc id="description">Wrist PPG is filtered and split into eight-second windows every two seconds. Four estimators select peaks. Two use accelerometer spectra. Chest ECG labels and activity codes enter only at evaluation.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8 4 0 8Z" fill="#526a7c"/>
+    </marker>
+    <style>
+      text {font-family:Arial,Helvetica,sans-serif;fill:#162e44;font-size:19px}
+      .head {font-size:16px;fill:#495f73;font-weight:bold;letter-spacing:1.6px}
+      .name {font-weight:bold;font-size:21px}
+      .small {fill:#495f73;font-size:17px}
+      .green {fill:#00796d;font-weight:bold}
+      .wire {fill:none;stroke:#526a7c;stroke-width:2;marker-end:url(#arrow)}
+      .box {fill:#f1f5f8;stroke:#dbe4ea}
+    </style>
+  </defs>
+  <rect width="1080" height="414" fill="#fff"/>
+  <text class="head" x="30" y="41">INPUT</text>
+  <text class="head" x="273" y="41">SIGNAL PROCESSING</text>
+  <text class="head" x="570" y="41">PEAK SELECTION</text>
+  <text class="head" x="878" y="41">EVALUATION</text>
+
+  <rect class="box" x="30" y="65" width="203" height="92" rx="8"/>
+  <text class="name" x="47" y="102">Wrist PPG</text>
+  <text class="small" x="47" y="131">64 Hz</text>
+  <rect class="box" x="30" y="179" width="203" height="92" rx="8"/>
+  <text class="name" x="47" y="216">Wrist ACC</text>
+  <text class="small" x="47" y="245">32 Hz · 3 axes</text>
+
+  <rect class="box" x="273" y="65" width="256" height="92" rx="8"/>
+  <text class="name" x="290" y="102">Bandpass + FFT</text>
+  <text class="small" x="290" y="131">0.5–4 Hz · Hann window</text>
+  <rect class="box" x="273" y="179" width="256" height="92" rx="8"/>
+  <text class="name" x="290" y="216">Magnitude + FFT</text>
+  <text class="small" x="290" y="245">Strong motion peaks</text>
+
+  <rect x="570" y="65" width="267" height="206" rx="8" fill="#edf8f5" stroke="#bfded8"/>
+  <text x="588" y="103">Loudest peak</text>
+  <text class="green" x="588" y="136">Peak tracking</text>
+  <path d="M588 161H818" stroke="#a9cdc7"/>
+  <text class="small" x="588" y="190">With accelerometer</text>
+  <text x="588" y="220">Frequency notching</text>
+  <text x="588" y="249">Tracking + ACC penalty</text>
+
+  <rect class="box" x="878" y="65" width="172" height="206" rx="8"/>
+  <text class="name" x="896" y="109">MAE</text>
+  <text class="small" x="896" y="136">bpm per subject</text>
+  <path d="M896 161H1032" stroke="#c5d2dd"/>
+  <text x="896" y="195">Overall and</text>
+  <text x="896" y="222">by activity</text>
+  <text x="896" y="249">group</text>
+  <path class="wire" d="M233 111H270"/>
+  <path class="wire" d="M233 225H270"/>
+  <path class="wire" d="M529 111H567"/>
+  <path class="wire" d="M529 225H567"/>
+  <path class="wire" d="M837 168H875"/>
+
+  <path d="M30 303H837" stroke="#dbe4ea"/>
+  <text class="name" x="30" y="346">Chest ECG + activity</text>
+  <text class="small" x="30" y="377">Reference labels</text>
+  <text x="273" y="346">One label per 8 s window, every 2 s</text>
+  <text class="small" x="273" y="377">Used for scoring the four methods</text>
+  <path class="wire" d="M628 340H964V274"/>
+</svg>

@@ -1,19 +1,15 @@
 """Download and unpack PPG-DaLiA from the UCI ML repository.
 
-The archive is ~1.6 GB and the UCI mirror is slow — measured around
-80 KB/s, so budget several hours. The server does not honour Range
-requests (it answers 200, not 206), so an interrupted transfer cannot
-be resumed and every retry restarts from zero. The transfer is
-therefore guarded by a generous throughput floor: abort only when the
-connection is genuinely dead, never merely slow.
-
-Unpacks to data/raw/PPG_FieldStudy/S1..S15, one pickle per subject.
+Use --compact to store only the four benchmark channels in data/processed.
+The full extraction in data/raw includes additional signals and raw files.
 """
 
 import argparse
+import hashlib
+import pickle
 import shutil
 import subprocess
-import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -80,29 +76,83 @@ def fetch(url: str, dest: Path) -> None:
         time.sleep(10 * attempt)
 
 
+# Fingerprint of the UCI archive used for the published scores. A changed
+# archive must be reviewed before its Python pickles are deserialized.
+ARCHIVE_SHA256 = "5772387956e34e2e2dc4c2ddbeb98cb70569d5112fa4c13ee98a17680b84a1f3"
+
+
+def compact(zip_path: Path, dest: Path) -> None:
+    """Keep only wrist signals, ECG labels and activity in a separate data tree."""
+    with zip_path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != ARCHIVE_SHA256:
+            raise SystemExit("unexpected archive checksum; verify the UCI download")
+    dest.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path) as outer, tempfile.TemporaryFile(dir=dest) as inner:
+        with outer.open("data.zip") as source:
+            shutil.copyfileobj(source, inner, length=1024 * 1024)
+        with zipfile.ZipFile(inner) as archive:
+            for i in range(1, 16):
+                sid = f"S{i}"
+                print(f"Preparing {sid}", flush=True)
+                name = f"PPG_FieldStudy/{sid}/{sid}.pkl"
+                with archive.open(name) as source, tempfile.TemporaryFile(dir=dest) as tmp:
+                    shutil.copyfileobj(source, tmp, length=1024 * 1024)
+                    tmp.seek(0)
+                    save_channels(tmp, dest / sid / f"{sid}.pkl")
+
+
+def save_channels(source, path: Path) -> None:
+    """Preserve the fields read by load_subject without changing their values."""
+    raw = pickle.load(source, encoding="latin1")
+    wrist = raw["signal"]["wrist"]
+    subset = {
+        "signal": {"wrist": {"BVP": wrist["BVP"], "ACC": wrist["ACC"]}},
+        "label": raw["label"],
+        "activity": raw["activity"],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".pkl.part")
+    with tmp.open("wb") as stream:
+        pickle.dump(subset, stream, protocol=5)
+    tmp.replace(path)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true", help="re-download even if present")
+    ap.add_argument("--compact", action="store_true",
+                    help="extract only benchmark channels to data/processed")
     args = ap.parse_args()
 
     RAW.mkdir(parents=True, exist_ok=True)
     zip_path = RAW / "ppg_dalia.zip"
 
     # A browser saves the file under the name in the URL, so accept that
-    # spelling too rather than downloading 2.9 GB a second time.
+    # spelling too rather than downloading 2.7 GB a second time.
     existing = next(
         (p for p in (zip_path, RAW / "ppg+dalia.zip") if p.exists()), None
     )
 
-    if existing is not None and not args.force:
+    reuse = existing is not None and not args.force
+    # The outer ZIP contains another 2.86 GB ZIP. Its contents expand
+    # to 24.13 GB. Compact mode expands one subject at a time (<=1.67 GB).
+    required = (6 if args.compact else 28) + (0 if reuse else 3)
+    free = shutil.disk_usage(RAW).free / 1e9
+    if free < required:
+        hint = " Try --compact." if not args.compact else ""
+        raise SystemExit(f"only {free:.1f} GB free; allow {required} GB.{hint}")
+
+    if reuse:
         zip_path = existing
         print(f"archive already present: {zip_path}")
     else:
-        free = shutil.disk_usage(RAW).free / 1e9
-        if free < 9:
-            raise SystemExit(f"only {free:.1f} GB free; need ~9 GB for zip + unpacked")
-        print(f"downloading {URL}\n  ~2.9 GB, cannot be resumed — a browser is more reliable")
+        print(f"downloading {URL}\n  ~2.7 GB, cannot be resumed — a browser is more reliable")
         fetch(URL, zip_path)
+
+    if args.compact:
+        compact(zip_path, RAW.parent / "processed")
+        print("Ready. From the repo root, set: export PPG_HR_DATA=data/processed")
+        return
 
     print("verifying archive")
     with zipfile.ZipFile(zip_path) as z:
