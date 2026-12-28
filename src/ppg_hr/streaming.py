@@ -5,7 +5,7 @@ with numpy. A wearable cannot: samples arrive one at a time, RAM is
 fixed and small, and there is no going back to re-read the signal.
 
 This implementation accepts samples one by one and holds exactly one
-window of history — no whole-signal arrays, no allocation per sample.
+window of history — no whole-signal arrays.
 It is deliberately a reference for porting, not a fast path: the point
 is that every operation here has an obvious C equivalent.
 """
@@ -23,9 +23,8 @@ from .data import FS_PPG, STEP_S, WINDOW_S
 class StreamingHR:
     """Estimate heart rate from a sample-by-sample PPG stream.
 
-    Memory is bounded by one window of samples plus one FFT buffer,
-    both fixed at construction. Feeding a sample is O(1); a window's
-    worth of samples triggers one O(n log n) transform.
+    After filling the first window, each hop triggers one transform.
+    The input history stays bounded regardless of recording duration.
     """
 
     def __init__(self, fs: float = FS_PPG, window_s: float = WINDOW_S,
@@ -38,7 +37,7 @@ class StreamingHR:
         self.nfft = nfft
 
         self._buf: deque[float] = deque(maxlen=self.n)
-        self._since_emit = 0
+        self._until_emit = self.n
 
         # Precomputed once, as they would be baked into firmware.
         self._window = np.hanning(self.n)
@@ -48,7 +47,7 @@ class StreamingHR:
 
     @property
     def memory_bytes(self) -> int:
-        """Fixed working set, for comparison against a device budget."""
+        """Buffer budget for a port, excluding Python and NumPy overhead."""
         return (
             self.n * 8            # sample ring buffer
             + self.n * 8          # window coefficients
@@ -59,13 +58,10 @@ class StreamingHR:
     def push(self, sample: float) -> float | None:
         """Feed one sample; return a bpm estimate when a window completes."""
         self._buf.append(float(sample))
-        if len(self._buf) < self.n:
+        self._until_emit -= 1
+        if self._until_emit > 0:
             return None
-
-        self._since_emit += 1
-        if self._since_emit < self.hop:
-            return None
-        self._since_emit = 0
+        self._until_emit = self.hop
         return self._estimate()
 
     def _estimate(self) -> float:

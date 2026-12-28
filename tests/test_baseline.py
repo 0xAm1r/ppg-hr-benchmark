@@ -192,9 +192,17 @@ def test_streaming_matches_offline_estimator():
     offline = baseline.estimate_hr(sig)
     online = StreamingHR(nfft=4096).run(sig)
 
-    assert len(online) > 0
-    n = min(len(offline), len(online))
-    assert np.allclose(offline[:n], online[:n], atol=1.0), (offline[:5], online[:5])
+    assert len(online) == len(offline)
+    assert np.allclose(offline, online, atol=1.0), (offline[:5], online[:5])
+
+
+def test_streaming_emits_on_exact_window_boundaries():
+    from ppg_hr.streaming import StreamingHR
+
+    estimator = StreamingHR()
+    samples = synth(75, WINDOW_S + 2 * STEP_S)
+    emitted = [i for i, x in enumerate(samples, 1) if estimator.push(x) is not None]
+    assert emitted == [estimator.n + i * estimator.hop for i in range(3)]
 
 
 def test_streaming_memory_is_bounded():
